@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>🍮 푸딩 티켓링크 - 라이선스 관리 대시보드 (IP/기기 추적)</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f4f7f6; margin: 0; padding: 20px; color: #333; }
+        .container { max-width: 1050px; margin: 0 auto; background: #fff; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        h2 { margin-top: 0; color: #e67e22; display: flex; justify-content: space-between; align-items: center; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { padding: 12px 15px; border-bottom: 1px solid #eee; text-align: left; font-size: 13px; }
+        th { background: #fff8f0; color: #d35400; font-weight: 600; }
+        .status-badge { padding: 5px 10px; border-radius: 20px; font-size: 11px; font-weight: bold; display: inline-block; }
+        .online { background: #2ecc71; color: white; }
+        .offline { background: #95a5a6; color: white; }
+        .btn-kick { background: #e74c3c; color: white; border: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: bold; }
+        .btn-kick:hover { background: #c0392b; }
+        .device-info { font-size: 11px; color: #666; max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .refresh-info { font-size: 12px; color: #7f8c8d; font-weight: normal; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>
+        <span>🍮 푸딩 라이선스 실시간 접속 관리 (IP & 기기 확인)</span>
+        <span class="refresh-info" id="update-time">마지막 갱신: 대기 중...</span>
+    </h2>
+    <p style="font-size: 13px; color: #666;">누가 어떤 IP와 기기 환경으로 접속해 있는지 실시간으로 확인하고 공유를 차단할 수 있습니다.</p>
+    
+    <table>
+        <thead>
+            <tr>
+                <th>사용자 이름</th>
+                <th>라이선스 키</th>
+                <th>접속 상태</th>
+                <th>접속 IP</th>
+                <th>접속 기기 (브라우저/OS)</th>
+                <th>최근 활동</th>
+                <th>관리</th>
+            </tr>
+        </thead>
+        <tbody id="user-table-body">
+            <tr><td colspan="7" style="text-align:center; color:#888;">데이터를 불러오는 중입니다...</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<script>
+    // 본인의 클라우드플레어 워커 주소로 변경하세요!
+    const WORKER_URL = "https://royal-voice-c358.ticketlinksp.workers.dev";
+
+    async function fetchStatus() {
+        try {
+            const res = await fetch(WORKER_URL + "/?action=admin_list");
+            const data = await res.json();
+            const tbody = document.getElementById("user-table-body");
+            tbody.innerHTML = "";
+
+            if (!Array.isArray(data)) {
+                tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:red;">데이터 형식 오류</td></tr>`;
+                return;
+            }
+
+            const now = Date.now();
+            const SESSION_TIMEOUT = 2 * 60 * 1000; // 2분 이내 활동시 온라인
+
+            data.forEach(user => {
+                const key = user.key || user.licenseKey || '-';
+                const name = user.name || '알 수 없음';
+                const lastActive = user.lastActive || 0;
+                const isOnline = user.activeClientId && (now - lastActive < SESSION_TIMEOUT);
+                const ip = user.clientIp || '-';
+                const device = user.clientDevice || '-';
+
+                let timeStr = "기록 없음";
+                if (lastActive) {
+                    const diffSec = Math.floor((now - lastActive) / 1000);
+                    if (diffSec < 60) timeStr = `${diffSec}초 전`;
+                    else timeStr = `${Math.floor(diffSec / 60)}분 전`;
+                }
+
+                const tr = document.createElement("tr");
+                tr.innerHTML = `
+                    <td><b>${name}</b></td>
+                    <td style="font-family:monospace; color:#555;">${key}</td>
+                    <td><span class="status-badge ${isOnline ? 'online' : 'offline'}">${isOnline ? '🟢 온라인' : '⚪ 오프라인'}</span></td>
+                    <td style="font-family:monospace; color:#2980b9;"><b>${ip}</b></td>
+                    <td><div class="device-info" title="${device}">${device}</div></td>
+                    <td>${timeStr}</td>
+                    <td>${isOnline ? `<button class="btn-kick" onclick="kickUser('${key}')">연결 끊기</button>` : '-'}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+
+            document.getElementById("update-time").innerText = "마지막 갱신: " + new Date().toLocaleTimeString();
+        } catch (e) {
+            console.error(e);
+        }
+    }
+
+    async function kickUser(key) {
+        if (!confirm(`정말 이 키(${key})의 접속을 강제로 끊으시겠습니까?`)) return;
+        try {
+            const res = await fetch(`${WORKER_URL}/?action=admin_kick&key=${encodeURIComponent(key)}`);
+            const result = await res.json();
+            if (result.success) {
+                alert("성공적으로 강제 퇴장 처리되었습니다.");
+                fetchStatus();
+            } else {
+                alert("처리 실패");
+            }
+        } catch (e) {
+            alert("서버 통신 오류");
+        }
+    }
+
+    fetchStatus();
+    setInterval(fetchStatus, 5000);
+</script>
+
+</body>
+</html>
